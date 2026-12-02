@@ -60,6 +60,41 @@ function roundhouse(o) {
   };
 }
 
+// ----- middle kick, keyed as points (rear leg, same keys the bot's body uses; see bot.js muayKeys) -----
+// Points are [across, up, forward] on the body, +across = their left. Each key: knee, foot, rear elbow, rear fist (4 x 3), then
+// shoulder turn (rad), lean back (rad), hip height change (m). Timing is a fraction of the move.
+const MUAY_KEYS = [
+  [0,   [-.15, .5, .08,  -.17, .1, -.05,   -.34, 1.12, .12,  -.16, 1.46, .34,   0, 0, 0]],
+  [.24, [-.4, 1.0, .3,   -.62, .95, -.22,  -.4, 1.25, .0,   -.28, 1.62, .2,    -.5, -.06, .03]],
+  [.42, [-.05, 1.02, .55, .3, 1.05, 1.08,  -.5, 1.22, -.25, -.42, 1.0, -.5,     1.0, .3, -.02]],
+  [.66, [-.05, 1.0, .5,   .25, 1.02, 1.0,  -.48, 1.2, -.22, -.4, 1.05, -.45,    .9, .28, -.02]],
+  [1,   [-.15, .5, .08,  -.17, .1, -.05,   -.34, 1.12, .12,  -.16, 1.46, .34,   0, 0, 0]],
+];
+// body point -> camera space (eye 1.65 m up; the camera looks down -Z, +X is the right). `zo` pushes hands a little ahead of the eye
+const camPt = (p, zo) => [-p[0], p[1] - 1.65, -(p[2] + (zo || 0))];
+// glove pose for a fist at `fist` with the forearm running back toward `elbow` (the glove mesh trails along local +Z); a forearm that would
+// point forward is turned back toward the body so it never shows as a stray bar in front of the camera
+function camArm(fist, elbow) {
+  const f = camPt(fist, 0.25), e = camPt(elbow, 0.25);
+  let d = [e[0] - f[0], e[1] - f[1], e[2] - f[2]]; const l = Math.hypot(...d) || 1; d = d.map(c => c / l);
+  if (d[2] < 0.25) { d[2] = 0.25; const m = Math.hypot(...d); d = d.map(c => c / m); }
+  return [f[0], f[1], f[2], Math.atan2(-d[1], d[2]), Math.asin(Math.max(-1, Math.min(1, d[0]))), 0];
+}
+function muayMid(o) {
+  const at = i => { const k = MUAY_KEYS[i][1]; return { knee: k.slice(0, 3), foot: k.slice(3, 6), elbow: k.slice(6, 9), fist: k.slice(9, 12), turn: k[12], lean: k[13] }; };
+  const ks = [1, 2, 3].map(i => ({ t: MUAY_KEYS[i][0], k: at(i) }));
+  const guard = camArm([.16, 1.46, .34], [.34, 1.12, .12]);                     // the lead hand stays up beside the face
+  return {
+    limb: 'leg', dur: o.dur, active: [0.4, 0.66], reach: 2.1, impulse: o.impulse, step: 2.4,
+    tracks: () => ({
+      leg: [K(0, null), ...ks.map((s, i) => K(s.t, [...camPt(s.k.foot), 0, 0, 0], i === 1 ? 'i' : 's')), K(0.86, [-0.3, -0.85, 0.05, 0, 0, 0]), K(1, LEG_HIDE_R)],
+      kArm: [K(0, null), ...ks.map((s, i) => K(s.t, camArm(s.k.fist, s.k.elbow), i === 1 ? 'i' : 's')), K(1, GUARD_R)],
+      gArm: [K(0, null), K(0.22, guard), K(0.86, guard), K(1, GUARD_L)],
+      cam: [K(0, [0, 0, 0, 0, 0]), ...ks.map((s, i) => K(s.t, [s.k.turn, s.k.lean * 0.45, o.roll * s.k.turn, 0, s.k.lean * 0.1], i === 1 ? 'i' : 's')), K(1, [0, 0, 0, 0, 0], 'o')],
+    }),
+  };
+}
+
 const MOVES = {
   jab: {
     limb: 'hand', fixedSide: 'L', dur: 0.28, active: [0.3, 0.5], reach: 1.5, impulse: 2.2,
@@ -89,7 +124,7 @@ const MOVES = {
     }),
   },
   legkick: roundhouse({ dur: 1.05, yi: -0.62, yc: -0.62, pitch: -0.06, roll: 0.03, impulse: 3.6 }),
-  midkick: roundhouse({ dur: 1.15, yi: -0.3, yc: -0.4, pitch: -0.02, roll: 0.06, impulse: 4.2 }),
+  midkick: muayMid({ dur: 1.15, roll: 0.06, impulse: 4.2 }),
   highkick: roundhouse({ dur: 1.28, yi: 0.1, yc: -0.15, pitch: 0.07, roll: 0.13, impulse: 4.0 }),
   // Elbow: short horizontal slash. Hand is pulled tight beside the face and the elbow whips across, no wind-up
   elbow: {

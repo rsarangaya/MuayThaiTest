@@ -54,6 +54,47 @@ function roundhouse(level) {
     ],
   };
 }
+// ---- middle kick keyed as body points (MUAY_KEYS in viewmodel.js: knee, foot, rear elbow, rear fist, shoulder turn, lean, hip dip) ----
+// The points are turned into joint angles: each limb's direction comes from the two points it joins, solved for the rig's Euler order,
+// so the kick shows the same shapes as the keys (the rig's limbs are fixed length, so the foot lands a little nearer than the keys' foot).
+const nrm = v => { const l = Math.hypot(...v) || 1; return v.map(c => c / l); };
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// u = this bone's direction, f = the next bone's direction (both in the parent's frame, rig axes: +X right, +Y up, -Z forward).
+// bz = -1 for an arm (elbow bends toward -Z), +1 for a leg (knee bends toward +Z). Returns [pitch, abduct, twist, flex].
+function limbAngles(u, f, bz) {
+  const c = Math.max(-1, Math.min(1, dot3(u, f)));
+  let w = [f[0] - c * u[0], f[1] - c * u[1], f[2] - c * u[2]];
+  if (Math.hypot(...w) < 1e-4) w = [0, 0, bz]; w = nrm(w);
+  const ey = [-u[0], -u[1], -u[2]], ez = w.map(a => a * bz), ex = crs(ey, ez);
+  const sy = Math.max(-1, Math.min(1, ez[0])), y = Math.asin(sy);
+  const x = Math.abs(sy) < 0.9999 ? Math.atan2(-ez[1], ez[2]) : Math.atan2(ey[2], ey[1]);
+  const z = Math.abs(sy) < 0.9999 ? Math.atan2(-ey[0], ex[0]) : 0;
+  return [x, z, y, Math.acos(c)];
+}
+function muayKeys() {
+  const rig = p => [-p[0], p[1], -p[2]];                                       // body [across, up, forward] -> rig axes
+  const dir = (a, b) => nrm(rig([b[0] - a[0], b[1] - a[1], b[2] - a[2]]));
+  // the shoulders are turned by `ty` and tipped back by `tp`: express an arm direction in the torso's own frame
+  const torso = (v, ty, tp) => {
+    const cy = Math.cos(-ty), sn = Math.sin(-ty), a = [v[0] * cy + v[2] * sn, v[1], -v[0] * sn + v[2] * cy];
+    const cp = Math.cos(-tp), sp = Math.sin(-tp); return [a[0], a[1] * cp - a[2] * sp, a[1] * sp + a[2] * cp];
+  };
+  const keys = MUAY_KEYS.map(([t, k], i) => {
+    const knee = k.slice(0, 3), foot = k.slice(3, 6), elbow = k.slice(6, 9), fist = k.slice(9, 12), turn = k[12], lean = k[13], dip = k[14];
+    const ct = Math.cos(turn), st = Math.sin(turn), tp = lean * 0.6;
+    const hip = [-.13, .9 + dip, 0], th = dir(hip, knee), sh = dir(knee, foot);
+    const rl = limbAngles(th, sh, 1);
+    const rsh = [-.32 * ct, 1.4, .32 * st];                                      // rear shoulder, turned with the torso
+    const ra = limbAngles(torso(dir(rsh, elbow), turn, tp), torso(dir(elbow, fist), turn, tp), -1);
+    const lg = [[.34 * ct + .12 * st, 1.12, .12 * ct - .34 * st], [.16 * ct + .34 * st, 1.46, .34 * ct - .16 * st]], lsh = [.32 * ct, 1.4, -.32 * st];
+    const la = limbAngles(torso(dir(lsh, lg[0]), turn, tp), torso(dir(lg[0], lg[1]), turn, tp), -1);   // the lead hand stays up
+    const reach = Math.max(0, foot[2] - 0.5) * 0.4;                              // the rig's shorter legs: lunge in a little so the foot still arrives
+    return K(t, i === 0 || i === MUAY_KEYS.length - 1 ? null : P({ py: 0, ty: turn, tp, tr: 0, drop: -dip, fwd: reach, ll: [0, -0.04, 0, 0.05], rl, ra, la }),
+      i === 2 ? 'i' : 's');
+  });
+  return keys;
+}
 // bot walk speed (m/s); the player is capped to the same speed while inside the ring
 const BOT_SPEED = 2.6;
 const BMOVES = {
@@ -69,7 +110,7 @@ const BMOVES = {
     keys: [K(0, null), K(0.28, P({ la: [0.05, -1.5, 0, 1.55], ty: 0.4, fwd: 0.05 })), K(0.48, P({ la: [0.05, -1.5, 0, 1.55], ty: -0.5, fwd: 0.15 }), 'i'),
       K(0.6, P({ la: [0.05, -1.5, 0, 1.55], ty: -0.65, fwd: 0.15 }), 'o'), K(1, null)] },
   legkick: roundhouse('low'),
-  midkick: roundhouse('mid'),
+  midkick: Object.assign(roundhouse('mid'), { keys: muayKeys(), active: [0.4, 0.66] }),   // keyed from MUAY_KEYS: the foot arrives at 0.42
   highkick: roundhouse('high'),
   // lead-leg teep: knee drives up, foot pushes out, body leans back
   teep: { type: 'teep', side: 'L', level: 'mid', dur: 0.85, active: [0.5, 0.66], reach: 2.2, dmg: 5,
