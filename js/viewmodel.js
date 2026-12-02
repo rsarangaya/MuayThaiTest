@@ -70,6 +70,18 @@ const MUAY_KEYS = [
   [.66, [-.05, 1.0, .5,   .25, 1.02, 1.0,  -.48, 1.2, -.22, -.4, 1.05, -.45,    .9, .28, -.02]],
   [1,   [-.15, .5, .08,  -.17, .1, -.05,   -.34, 1.12, .12,  -.16, 1.46, .34,   0, 0, 0]],
 ];
+// The low and high kicks are the same keys with the leg carried lower or higher: the knee and foot heights shift (foot fully, knee about
+// half), the chamber follows part-way, and the lean and shoulder turn scale with how high the kick goes.
+const MUAY_LEVEL = { low: { dy: -0.7, lean: 0.5, turn: 0.85, view: 0.6 }, mid: { dy: 0, lean: 1, turn: 1 }, high: { dy: 0.55, lean: 1.5, turn: 1.1 } };
+function muayKeysFor(level) {
+  const L = MUAY_LEVEL[level] || MUAY_LEVEL.mid;
+  return MUAY_KEYS.map(([t, k], i) => {
+    if (i === 0 || i === MUAY_KEYS.length - 1) return [t, k];
+    const a = t < 0.3 ? 0.6 : 1, n = k.slice();                                   // the chamber (0.24) follows 60% of the way
+    n[1] += L.dy * 0.6 * a; n[4] += L.dy * a; n[12] *= L.turn; n[13] *= L.lean;
+    return [t, n];
+  });
+}
 // body point -> camera space (eye 1.65 m up; the camera looks down -Z, +X is the right). `zo` pushes hands a little ahead of the eye
 const camPt = (p, zo) => [-p[0], p[1] - 1.65, -(p[2] + (zo || 0))];
 // glove pose for a fist at `fist` with the forearm running back toward `elbow` (the glove mesh trails along local +Z); a forearm that would
@@ -80,14 +92,16 @@ function camArm(fist, elbow) {
   if (d[2] < 0.25) { d[2] = 0.25; const m = Math.hypot(...d); d = d.map(c => c / m); }
   return [f[0], f[1], f[2], Math.atan2(-d[1], d[2]), Math.asin(Math.max(-1, Math.min(1, d[0]))), 0];
 }
-function muayMid(o) {
-  const at = i => { const k = MUAY_KEYS[i][1]; return { knee: k.slice(0, 3), foot: k.slice(3, 6), elbow: k.slice(6, 9), fist: k.slice(9, 12), turn: k[12], lean: k[13] }; };
-  const ks = [1, 2, 3].map(i => ({ t: MUAY_KEYS[i][0], k: at(i) }));
+function muayMid(o, level) {
+  const lift = (MUAY_LEVEL[level] || {}).view || 0;                         // first person: a low foot would sit below the screen, so it is lifted into view
+  const KS = muayKeysFor(level);
+  const at = i => { const k = KS[i][1]; return { knee: k.slice(0, 3), foot: k.slice(3, 6), elbow: k.slice(6, 9), fist: k.slice(9, 12), turn: k[12], lean: k[13] }; };
+  const ks = [1, 2, 3].map(i => ({ t: KS[i][0], k: at(i) }));
   const guard = camArm([.16, 1.46, .34], [.34, 1.12, .12]);                     // the lead hand stays up beside the face
   return {
     limb: 'leg', dur: o.dur, active: [0.4, 0.66], reach: 2.1, impulse: o.impulse, step: 2.4,
     tracks: () => ({
-      leg: [K(0, null), ...ks.map((s, i) => K(s.t, [...camPt(s.k.foot), 0, 0, 0], i === 1 ? 'i' : 's')), K(0.86, [-0.3, -0.85, 0.05, 0, 0, 0]), K(1, LEG_HIDE_R)],
+      leg: [K(0, null), ...ks.map((s, i) => K(s.t, [...camPt([s.k.foot[0], s.k.foot[1] + lift, s.k.foot[2]]), 0, 0, 0], i === 1 ? 'i' : 's')), K(0.86, [-0.3, -0.85, 0.05, 0, 0, 0]), K(1, LEG_HIDE_R)],
       kArm: [K(0, null), ...ks.map((s, i) => K(s.t, camArm(s.k.fist, s.k.elbow), i === 1 ? 'i' : 's')), K(1, GUARD_R)],
       gArm: [K(0, null), K(0.22, guard), K(0.86, guard), K(1, GUARD_L)],
       cam: [K(0, [0, 0, 0, 0, 0]), ...ks.map((s, i) => K(s.t, [s.k.turn, s.k.lean * 0.45, o.roll * s.k.turn, 0, s.k.lean * 0.1], i === 1 ? 'i' : 's')), K(1, [0, 0, 0, 0, 0], 'o')],
@@ -123,9 +137,9 @@ const MOVES = {
       cam: [K(0, [0, 0, 0, 0, 0]), K(0.4, [0.38, 0, 0.04, -0.08, -0.08], 'i'), K(0.62, [0.44, 0, 0.03, -0.06, -0.06], 'o'), K(1, [0, 0, 0, 0, 0])],
     }),
   },
-  legkick: roundhouse({ dur: 1.05, yi: -0.62, yc: -0.62, pitch: -0.06, roll: 0.03, impulse: 3.6 }),
-  midkick: muayMid({ dur: 1.15, roll: 0.06, impulse: 4.2 }),
-  highkick: roundhouse({ dur: 1.28, yi: 0.1, yc: -0.15, pitch: 0.07, roll: 0.13, impulse: 4.0 }),
+  legkick: muayMid({ dur: 1.05, roll: 0.03, impulse: 3.6 }, 'low'),
+  midkick: muayMid({ dur: 1.15, roll: 0.06, impulse: 4.2 }, 'mid'),
+  highkick: muayMid({ dur: 1.28, roll: 0.13, impulse: 4.0 }, 'high'),
   // Elbow: short horizontal slash. Hand is pulled tight beside the face and the elbow whips across, no wind-up
   elbow: {
     limb: 'hand', dur: 0.4, active: [0.3, 0.46], reach: 0.85, impulse: 3.0, step: 1.2,

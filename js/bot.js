@@ -72,7 +72,7 @@ function limbAngles(u, f, bz) {
   const z = Math.abs(sy) < 0.9999 ? Math.atan2(-ey[0], ex[0]) : 0;
   return [x, z, y, Math.acos(c)];
 }
-function muayKeys() {
+function muayKeys(level) {
   const rig = p => [-p[0], p[1], -p[2]];                                       // body [across, up, forward] -> rig axes
   const dir = (a, b) => nrm(rig([b[0] - a[0], b[1] - a[1], b[2] - a[2]]));
   // the shoulders are turned by `ty` and tipped back by `tp`: express an arm direction in the torso's own frame
@@ -80,7 +80,8 @@ function muayKeys() {
     const cy = Math.cos(-ty), sn = Math.sin(-ty), a = [v[0] * cy + v[2] * sn, v[1], -v[0] * sn + v[2] * cy];
     const cp = Math.cos(-tp), sp = Math.sin(-tp); return [a[0], a[1] * cp - a[2] * sp, a[1] * sp + a[2] * cp];
   };
-  const keys = MUAY_KEYS.map(([t, k], i) => {
+  const KS = muayKeysFor(level);
+  const keys = KS.map(([t, k], i) => {
     const knee = k.slice(0, 3), foot = k.slice(3, 6), elbow = k.slice(6, 9), fist = k.slice(9, 12), turn = k[12], lean = k[13], dip = k[14];
     const ct = Math.cos(turn), st = Math.sin(turn), tp = lean * 0.6;
     const hip = [-.13, .9 + dip, 0], th = dir(hip, knee), sh = dir(knee, foot);
@@ -90,7 +91,7 @@ function muayKeys() {
     const lg = [[.34 * ct + .12 * st, 1.12, .12 * ct - .34 * st], [.16 * ct + .34 * st, 1.46, .34 * ct - .16 * st]], lsh = [.32 * ct, 1.4, -.32 * st];
     const la = limbAngles(torso(dir(lsh, lg[0]), turn, tp), torso(dir(lg[0], lg[1]), turn, tp), -1);   // the lead hand stays up
     const reach = Math.max(0, foot[2] - 0.5) * 0.4;                              // the rig's shorter legs: lunge in a little so the foot still arrives
-    return K(t, i === 0 || i === MUAY_KEYS.length - 1 ? null : P({ py: 0, ty: turn, tp, tr: 0, drop: -dip, fwd: reach, ll: [0, -0.04, 0, 0.05], rl, ra, la }),
+    return K(t, i === 0 || i === KS.length - 1 ? null : P({ py: 0, ty: turn, tp, tr: 0, drop: -dip, fwd: reach, ll: [0, -0.04, 0, 0.05], rl, ra, la }),
       i === 2 ? 'i' : 's');
   });
   return keys;
@@ -109,9 +110,10 @@ const BMOVES = {
   lhook: { type: 'hook', side: 'L', level: 'high', dur: 0.62, active: [0.36, 0.54], reach: 1.3, dmg: 8,
     keys: [K(0, null), K(0.28, P({ la: [0.05, -1.5, 0, 1.55], ty: 0.4, fwd: 0.05 })), K(0.48, P({ la: [0.05, -1.5, 0, 1.55], ty: -0.5, fwd: 0.15 }), 'i'),
       K(0.6, P({ la: [0.05, -1.5, 0, 1.55], ty: -0.65, fwd: 0.15 }), 'o'), K(1, null)] },
-  legkick: roundhouse('low'),
-  midkick: Object.assign(roundhouse('mid'), { keys: muayKeys(), active: [0.4, 0.66] }),   // keyed from MUAY_KEYS: the foot arrives at 0.42
-  highkick: roundhouse('high'),
+  // all three roundhouses are keyed from MUAY_KEYS (the foot arrives at 0.42); low / high carry the leg lower / higher (muayKeysFor)
+  legkick: Object.assign(roundhouse('low'), { keys: muayKeys('low'), active: [0.4, 0.66] }),
+  midkick: Object.assign(roundhouse('mid'), { keys: muayKeys('mid'), active: [0.4, 0.66] }),
+  highkick: Object.assign(roundhouse('high'), { keys: muayKeys('high'), active: [0.4, 0.66] }),
   // lead-leg teep: knee drives up, foot pushes out, body leans back
   teep: { type: 'teep', side: 'L', level: 'mid', dur: 0.85, active: [0.5, 0.66], reach: 2.2, dmg: 5,
     keys: [K(0, null), K(0.32, P({ ll: [1.5, -0.05, 0, 1.7], tp: 0.05, drop: 0.04, la: HIGHG.la, ra: HIGHG.ra }), 's'),
