@@ -6,19 +6,19 @@
 //  0 pelvisYaw 1 torsoYaw 2 torsoPitch 3 torsoRoll 4 headPitch
 //  5-8 leadArm[shPitch, shAbduct, shTwist, elbow]  9-12 rearArm  (left arm = lead, right = rear)
 //  13-16 leadLeg[hipPitch, hipAbduct, hipTwist, knee]  17-20 rearLeg
-//  21 drop(m) 22 lunge(m) 23 pivotYaw 24 fallTilt
+//  21 drop(m) 22 lunge(m) 23 pivotYaw 24 fallTilt 25 headYaw (the head's own turn from straight ahead, so it can follow the shoulders)
 // Sign notes: shoulder/hip pitch + = forward; abduct + = toward +X (right limb outward, left limb inward);
 // elbow/knee + = flexion; torsoPitch - = lean forward; headPitch - = chin down; yaw + = turn left.
-const BN = 25;
+const BN = 26;
 const BDEF = {
   py: -0.5, ty: 0.1, tp: -0.1, tr: 0, hp: -0.12,
   la: [0.5, 0.12, 0, 2.55], ra: [0.55, -0.12, 0, 2.6],
   ll: [0.25, -0.05, 0, 0.35], rl: [-0.2, 0.08, 0, 0.4],
-  drop: 0.0, fwd: 0, yaw: 0, tilt: 0,
+  drop: 0.0, fwd: 0, yaw: 0, tilt: 0, hy: 0,
 };
 function P(o) {
   const d = Object.assign({}, BDEF, o);
-  return [d.py, d.ty, d.tp, d.tr, d.hp, ...d.la, ...d.ra, ...d.ll, ...d.rl, d.drop, d.fwd, d.yaw, d.tilt];
+  return [d.py, d.ty, d.tp, d.tr, d.hp, ...d.la, ...d.ra, ...d.ll, ...d.rl, d.drop, d.fwd, d.yaw, d.tilt, d.hy];
 }
 const STANCE = P({});
 const HIGHG = { la: [0.62, 0.16, 0, 2.7], ra: [0.64, -0.16, 0, 2.7] };
@@ -83,15 +83,15 @@ function muayKeys(level) {
   const KS = muayKeysFor(level);
   const keys = KS.map(([t, k], i) => {
     const knee = k.slice(0, 3), foot = k.slice(3, 6), elbow = k.slice(6, 9), fist = k.slice(9, 12), turn = k[12], lean = k[13], dip = k[14];
-    const ct = Math.cos(turn), st = Math.sin(turn), tp = lean * 0.6;
+    const ct = Math.cos(turn), st = Math.sin(turn), tp = lean * 0.6, ty = turn * 0.8;   // the torso turns 0.8 of the shoulder turn, the head 0.6
     const hip = [-.13, .9 + dip, 0], th = dir(hip, knee), sh = dir(knee, foot);
     const rl = limbAngles(th, sh, 1);
     const rsh = [-.32 * ct, 1.4, .32 * st];                                      // rear shoulder, turned with the torso
-    const ra = limbAngles(torso(dir(rsh, elbow), turn, tp), torso(dir(elbow, fist), turn, tp), -1);
+    const ra = limbAngles(torso(dir(rsh, elbow), ty, tp), torso(dir(elbow, fist), ty, tp), -1);
     const lg = [[.34 * ct + .12 * st, 1.12, .12 * ct - .34 * st], [.16 * ct + .34 * st, 1.46, .34 * ct - .16 * st]], lsh = [.32 * ct, 1.4, -.32 * st];
-    const la = limbAngles(torso(dir(lsh, lg[0]), turn, tp), torso(dir(lg[0], lg[1]), turn, tp), -1);   // the lead hand stays up
+    const la = limbAngles(torso(dir(lsh, lg[0]), ty, tp), torso(dir(lg[0], lg[1]), ty, tp), -1);   // the lead hand stays up
     const reach = Math.max(0, foot[2] - 0.5) * 0.4;                              // the rig's shorter legs: lunge in a little so the foot still arrives
-    return K(t, i === 0 || i === KS.length - 1 ? null : P({ py: 0, ty: turn, tp, tr: 0, drop: -dip, fwd: reach, ll: [0, -0.04, 0, 0.05], rl, ra, la }),
+    return K(t, i === 0 || i === KS.length - 1 ? null : P({ py: 0, ty, hy: turn * 0.6, tp, tr: 0, drop: -dip, fwd: reach, ll: [0, -0.04, 0, 0.05], rl, ra, la }),
       i === 2 ? 'i' : 's');
   });
   return keys;
@@ -310,7 +310,7 @@ class Fighter {
     const r = this.root;
     this.pelvis.rotation.y = v[0];
     this.torso.rotation.set(v[2], v[1], v[3]);
-    this.head.rotation.set(v[4], -(v[0] + v[1]), 0);
+    this.head.rotation.set(v[4], -(v[0] + v[1]) + v[25], 0);   // the head keeps facing the target unless headYaw turns it
     for (const [s, o] of [['L', 5], ['R', 9]]) { const A = this.A[s]; A.s.rotation.set(v[o], v[o + 2], v[o + 1]); A.e.rotation.x = v[o + 3]; }
     for (const [s, o] of [['L', 13], ['R', 17]]) { const G = this.Lg[s]; G.h.rotation.set(v[o], v[o + 2], v[o + 1]); G.k.rotation.x = -v[o + 3]; }
     // pelvis height from the longest (support) leg so planted feet stay on the floor
