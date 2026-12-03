@@ -112,6 +112,10 @@ const BMOVES = {
     keys: [K(0, null), K(0.28, P({ la: [0.05, -1.5, 0, 1.55], ty: 0.4, fwd: 0.05 })), K(0.48, P({ la: [0.05, -1.5, 0, 1.55], ty: -0.5, fwd: 0.15 }), 'i'),
       K(0.6, P({ la: [0.05, -1.5, 0, 1.55], ty: -0.65, fwd: 0.15 }), 'o'), K(1, null)] },
   // all three roundhouses are keyed from MUAY_KEYS (the foot arrives at 0.42); low / high carry the leg lower / higher (muayKeysFor)
+  // body hook, right hand (the left one is lhookB): the same arc, thrown low with the body dipping in
+  rhookB: { type: 'hook', side: 'R', level: 'mid', dur: 0.66, active: [0.36, 0.54], reach: 1.25, dmg: 9,
+    keys: [K(0, null), K(0.3, P({ ra: [0.4, 1.4, 0, 1.5], ty: -0.15, fwd: 0.05, drop: 0.12, tp: -0.3 })), K(0.5, P({ ra: [0.4, 1.4, 0, 1.5], ty: 0.85, py: -0.05, fwd: 0.2, drop: 0.14, tp: -0.4 }), 'i'),
+      K(0.62, P({ ra: [0.4, 1.4, 0, 1.5], ty: 1.0, fwd: 0.2, drop: 0.14, tp: -0.4 }), 'o'), K(1, null)] },
   legkick: Object.assign(roundhouse('low'), { keys: muayKeys('low'), active: [0.4, 0.66] }),
   midkick: Object.assign(roundhouse('mid'), { keys: muayKeys('mid'), active: [0.4, 0.66] }),
   highkick: Object.assign(roundhouse('high'), { keys: muayKeys('high'), active: [0.4, 0.66] }),
@@ -148,6 +152,18 @@ const BFLINCH = { dur: 0.5, keys: [K(0, null), K(0.18, P({ tp: 0.38, hp: 0.4, la
 const BSTAGGER = { dur: 0.8, keys: [K(0, null), K(0.2, P({ tp: 0.5, hp: 0.5, la: [0.1, 0.2, 0, 1.2], ra: [0.1, -0.2, 0, 1.2], yaw: -0.3, drop: 0.1, rl: [-0.5, 0.1, 0, 0.7] }), 'o'), K(1, null)] };
 const BKO = { dur: 0.8, hold: true, keys: [K(0, null), K(1, P({ tilt: 1.5, drop: 0.2, tp: 0.15, hp: 0.3, la: [0.2, 0.7, 0, 0.5], ra: [0.2, -0.7, 0, 0.5], ll: [0.2, 0.2, 0, 0.2], rl: [0.1, -0.2, 0, 0.2] }), 'o')] };
 
+// getting up after a knockdown: knees under him, then upright
+const BGETUP = { dur: 0.9, keys: [K(0, null), K(0.45, P({ tilt: 0.6, drop: 0.22, tp: -0.5, hp: 0.3, la: [0.9, 0.3, 0, 1.7], ra: [0.9, -0.3, 0, 1.7], ll: [1.0, -0.1, 0, 1.5], rl: [0.5, 0.1, 0, 1.6] }), 's'), K(1, null, 'o')] };
+// pivot footwork (dir +1 = right, -1 = left): the leg in the direction of travel steps out, the other is dragged after it, the body dips
+function pivotDef(dir, dur) {
+  const lead = dir > 0 ? 'rl' : 'll', trail = dir > 0 ? 'll' : 'rl', dflt = { ll: BDEF.ll, rl: BDEF.rl };
+  const o = { drop: 0.08, tr: -dir * 0.1, la: HIGHG.la, ra: HIGHG.ra };
+  o[lead] = [dflt[lead][0] + 0.1, 0.55 * dir, 0, 0.5]; o[trail] = [dflt[trail][0], 0.15 * dir, 0, dflt[trail][3]];
+  return { dur, keys: [K(0, null), K(0.4, P(o), 's'), K(0.75, P(Object.assign({}, o, { [lead]: [dflt[lead][0], 0.3 * dir, 0, 0.35] }))), K(1, null, 'o')] };
+}
+// slip: the head and shoulders drop off the line toward the side (dir +1 = right); blended in by how far into the slip he is
+const BSLIP = dir => P({ tr: -dir * 0.5, tp: 0.05, hp: 0.05, drop: 0.1, la: HIGHG.la, ra: HIGHG.ra });
+function blendPose(a, b, k) { return a.map((v, i) => v + (b[i] - v) * k); }
 // held defensive poses
 const BHOLD = {
   block: P({ la: [0.78, 0.28, 0, 2.7], ra: [0.78, -0.28, 0, 2.7], tp: -0.28, hp: -0.3, drop: 0.08 }),
@@ -300,6 +316,8 @@ class Fighter {
       v[21] += Math.max(0, Math.sin(this.phase)) * 0.025;
       const mv = Math.min(1, moveSpeed / 2), s = Math.sin(this.phase * 0.9) * 0.28 * mv;
       v[13] += s; v[17] -= s; v[16] += Math.max(0, -s) * 0.6; v[20] += Math.max(0, s) * 0.6;
+      const sd = Math.max(-1, Math.min(1, side || 0)), s2 = Math.sin(this.phase * 0.9);   // sideways: the leg in the direction of travel steps out, the other closes up
+      v[18] += 0.3 * sd * Math.max(0, s2); v[14] += 0.3 * sd * Math.max(0, -s2);
       v[2] += Math.sin(this.phase) * 0.01; v[1] += Math.sin(this.phase * 0.5) * 0.03;
     }
     this._apply(v);

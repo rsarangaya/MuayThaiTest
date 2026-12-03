@@ -36,7 +36,7 @@
   let bodyKO = false;
   function bodyStart(name, side, def) {                      // the viewmodel started a move: play the bot-rig version of it
     let key = name === 'elbow' ? 'elbow' : name === 'knee' ? 'knee' : name === 'teep' ? (side === 'L' ? 'teep' : 'rteep')
-      : name === 'hook' ? (side === 'L' ? 'lhook' : 'rhook') : name === 'hookB' ? (side === 'L' ? 'lhookB' : 'rhook') : name;
+      : name === 'hook' ? (side === 'L' ? 'lhook' : 'rhook') : name === 'hookB' ? (side === 'L' ? 'lhookB' : 'rhookB') : name;
     const bm = BMOVES[key]; if (!bm) return;
     const kick = key.endsWith('kick'), flip = (kick || name === 'knee' || name === 'elbow') && side === 'L';
     pbody.play(Object.assign({}, flip ? mirrorMove(bm) : bm, { dur: def.dur }));
@@ -351,6 +351,7 @@
     if (!player.startPivot(dir)) return;
     const s = pivotStreak; s[0] = time - s[1] < 0.8 ? Math.min(3, s[0] + 1) : 0; s[1] = time + PC.PIVOT_DUR;
     stamina = Math.max(0, stamina - PIVOT_COST * Math.pow(2, s[0])); stamDelay = 1.0; pivotDodged = false;
+    pbody.play(pivotDef(dir, PC.PIVOT_DUR + 0.1));
     toast('PIVOT ' + (dir > 0 ? 'RIGHT' : 'LEFT') + (s[0] ? ' · COST ×' + Math.pow(2, s[0]) : ''), 'hot');
     if (!versus) bot.playerEvade('pivot', Math.hypot(bot.x - player.pos.x, bot.z - player.pos.z));   // the bot reads it like a slip
   }
@@ -511,7 +512,7 @@
   function remoteMove(name, side) {
     if (REMOTE_MOVE[name]) return REMOTE_MOVE[name];
     if (name === 'hook' || name === 'elbow') return side === 'L' ? 'lhook' : 'rhook';
-    if (name === 'hookB') return side === 'L' ? 'lhookB' : 'rhook';
+    if (name === 'hookB') return side === 'L' ? 'lhookB' : 'rhookB';
     if (name === 'teep') return side === 'L' ? 'teep' : 'rteep';
     return null;
   }
@@ -788,11 +789,11 @@
     vm.root.visible = !tp3; pbody.root.visible = tp3;
     if (tp3) {
       const h = vm.holds;
-      if (downT > 0 && !bodyKO) { bodyKO = true; pbody.play(BKO); } else if (downT <= 0 && bodyKO) { bodyKO = false; pbody.anim = null; pbody.base = STANCE; }
-      if (!pbody.playing) pbody.base = clinch ? (clinch.holder === 'player' ? BCL.hold : BCL.held) : lean ? BHOLD.evade : h.longGuard ? BHOLD.long
+      if (downT > 0 && !bodyKO) { bodyKO = true; pbody.play(BKO); } else if (downT <= 0 && bodyKO) { bodyKO = false; pbody.anim = null; pbody.base = STANCE; pbody.play(BGETUP); }
+      if (!pbody.playing) pbody.base = clinch ? (clinch.holder === 'player' ? BCL.hold : BCL.held) : lean ? (lean.kind === 'back' ? BHOLD.evade : blendPose(STANCE, BSLIP(lean.dir), lean.amt)) : h.longGuard ? BHOLD.long
         : h.check ? checkPose(h.checkSide === 'L' ? 'L' : 'R', h.check) : h.parry ? BHOLD.parry : h.guard && !guardSag ? BHOLD.block : player.crouched || player.sliding ? BCROUCH : STANCE;
       pbody.flash = Math.max(pbody.flash, hurtFlash);
-      pbody.update(dt, Math.min(5, sp));
+      pbody.update(dt, Math.min(5, sp), strafeV / 4);
       pbody.root.position.set(px, py, pz);
       pbody.root.rotation.set(pbody.root.userData.tilt || 0, player.yaw + (pbody.root.userData.yawOffset || 0), 0);
       camera.rotation.set(player.pitch * 0.85, player.yaw, 0);
