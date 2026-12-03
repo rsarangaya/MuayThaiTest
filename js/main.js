@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
 
   // ---------- settings ----------
-  const settings = { sens: 1.0, fov: 78, autoSprint: true, difficulty: 'normal', mode: 'spar', trainBot: 'dummy' };
+  const settings = { sens: 1.0, fov: 78, autoSprint: true, difficulty: 'normal', mode: 'spar', trainBot: 'dummy', thirdPerson: false };
   try { Object.assign(settings, JSON.parse(localStorage.getItem('mtfps-settings') || '{}')); } catch (e) {}
   const saveSettings = () => { try { localStorage.setItem('mtfps-settings', JSON.stringify(settings)); } catch (e) {} };
 
@@ -22,6 +22,26 @@
   // ---------- game objects ----------
   const player = new Player(MAP.solids, MAP.pads, MAP);
   const vm = new ViewModel(THREE, camera);
+  // ---- third-person view (toggle, default P): the player's own body is a second bot rig driven by the same moves ----
+  // The first-person viewmodel keeps running, hidden, as the timer for hit windows; the body just plays the matching bot move at the same speed.
+  const pbody = new Fighter(THREE); scene.add(pbody.root); pbody.root.visible = false;
+  pbody.mats[0].color.set(0xc98f6b); pbody.mats[1].color.set(0xc22b2b); pbody.mats[2].color.set(0xe8e8e8);   // same skin / red gloves as the viewmodel, white trunks
+  const camOff = new THREE.Vector3(), camPivot = new THREE.Vector3();
+  const mirrorBP = p => {                                    // left <-> right: swap the limbs, flip the turns
+    const q = p.slice(); q[0] = -p[0]; q[1] = -p[1]; q[3] = -p[3]; q[23] = -p[23]; q[24] = -p[24]; q[25] = -p[25];
+    for (const [a, b] of [[5, 9], [13, 17]]) for (let i = 0; i < 4; i++) { const s = i === 1 || i === 2 ? -1 : 1; q[a + i] = s * p[b + i]; q[b + i] = s * p[a + i]; }
+    return q;
+  };
+  const mirrorMove = def => Object.assign({}, def, { keys: def.keys.map(k => ({ t: k.t, e: k.e, p: k.p && mirrorBP(k.p) })) });
+  let bodyKO = false;
+  function bodyStart(name, side, def) {                      // the viewmodel started a move: play the bot-rig version of it
+    let key = name === 'elbow' ? 'elbow' : name === 'knee' ? 'knee' : name === 'teep' ? (side === 'L' ? 'teep' : 'rteep')
+      : name === 'hook' ? (side === 'L' ? 'lhook' : 'rhook') : name === 'hookB' ? (side === 'L' ? 'lhookB' : 'rhook') : name;
+    const bm = BMOVES[key]; if (!bm) return;
+    const kick = key.endsWith('kick'), flip = (kick || name === 'knee' || name === 'elbow') && side === 'L';
+    pbody.play(Object.assign({}, flip ? mirrorMove(bm) : bm, { dur: def.dur }));
+  }
+  const _vmInterrupt = vm.interrupt.bind(vm); vm.interrupt = () => { _vmInterrupt(); pbody.anim = null; };
   let zoneIdx = 0, peak = 0, locked = false, camRoll = 0, bobPhase = 0, fovNow = settings.fov, eye = 1.65, time = 0;
 
   function toast(text, cls) {
@@ -179,6 +199,7 @@
   // Roundhouse opens with a 45-degree step: shove the body diagonally forward, away from the kicking side.
   vm.onStart = (name, side, def) => {
     startDist = Math.hypot(bot.x - player.pos.x, bot.z - player.pos.z) - bot.f.cur[22];
+    bodyStart(name, side, def);
     if (def.limb === 'hand') handOpenUntil[side] = time + def.dur + 0.3;                 // the punching hand leaves the guard for the swing + recovery
     hist = hist.filter(h => time - h.t < 3); lastRepeat = hist.slice(-3).some(h => h.name === name);
     const flow = !lastRepeat && hist.length && time - lastStrikeT < 1.2;
@@ -233,6 +254,7 @@
     A('Ring & training', 'modeToggle', 'Toggle sparring / training mode', ['KeyM']), A('Ring & training', 'trainBot', 'Training bot: dummy / guard / drill', ['KeyU']),
     A('Ring & training', 'difficulty', 'Cycle bot difficulty', ['KeyN']),
     A('Other', 'respawn', 'Respawn / reset', ['Backspace']), A('Other', 'zoneNext', 'Next zone', ['BracketRight']), A('Other', 'zonePrev', 'Previous zone', ['BracketLeft']),
+    A('Other', 'view', 'Toggle first / third person view', ['KeyP']),
     A('Other', 'help', 'Show / hide controls', ['F1', 'Tab']),
   ];
   const DEFAULT_BINDS = {}; for (const a of ACTIONS) DEFAULT_BINDS[a.id] = [a.def[0] || null, a.def[1] || null];
@@ -376,6 +398,7 @@
       case 'zoneNext': if (!versus) goZone(zoneIdx + 1); break;
       case 'zonePrev': if (!versus) goZone(zoneIdx - 1); break;
       case 'autoSprint': settings.autoSprint = !settings.autoSprint; $('auto').checked = settings.autoSprint; saveSettings(); toast('AUTO-SPRINT ' + (settings.autoSprint ? 'ON' : 'OFF')); break;
+      case 'view': settings.thirdPerson = !settings.thirdPerson; saveSettings(); toast(settings.thirdPerson ? 'THIRD PERSON' : 'FIRST PERSON', 'hot'); break;
       case 'help': $('help').classList.toggle('hidden'); break;
     }
   }
@@ -759,6 +782,24 @@
     if (shake > 0.001) { // hit reaction
       camera.rotation.x += (Math.random() - 0.5) * shake * 0.08; camera.rotation.y += (Math.random() - 0.5) * shake * 0.08; camera.rotation.z += (Math.random() - 0.5) * shake * 0.06;
       shake *= Math.exp(-8 * dt);
+    }
+    // third person: the body follows the player's state, the camera orbits behind and over the right shoulder
+    const tp3 = settings.thirdPerson;
+    vm.root.visible = !tp3; pbody.root.visible = tp3;
+    if (tp3) {
+      const h = vm.holds;
+      if (downT > 0 && !bodyKO) { bodyKO = true; pbody.play(BKO); } else if (downT <= 0 && bodyKO) { bodyKO = false; pbody.anim = null; pbody.base = STANCE; }
+      if (!pbody.playing) pbody.base = clinch ? (clinch.holder === 'player' ? BCL.hold : BCL.held) : lean ? BHOLD.evade : h.longGuard ? BHOLD.long
+        : h.check ? checkPose(h.checkSide === 'L' ? 'L' : 'R', h.check) : h.parry ? BHOLD.parry : h.guard && !guardSag ? BHOLD.block : player.crouched || player.sliding ? BCROUCH : STANCE;
+      pbody.flash = Math.max(pbody.flash, hurtFlash);
+      pbody.update(dt, Math.min(5, sp));
+      pbody.root.position.set(px, py, pz);
+      pbody.root.rotation.set(pbody.root.userData.tilt || 0, player.yaw + (pbody.root.userData.yawOffset || 0), 0);
+      camera.rotation.set(player.pitch * 0.85, player.yaw, 0);
+      camPivot.set(px, py + eye - downK * 1.05, pz);
+      camOff.set(0.6, 0.2, 2.7).applyEuler(camera.rotation);
+      camera.position.copy(camPivot).add(camOff);
+      if (camera.position.y < py + 0.3) camera.position.y = py + 0.3;      // never under the floor when looking up
     }
     renderer.render(scene, camera);
 
